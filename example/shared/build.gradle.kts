@@ -77,6 +77,19 @@ kotlin {
         androidMain.dependencies {
             implementation(libs.androidx.metrics.performance)
         }
+        commonTest.dependencies {
+            implementation(kotlin("test"))
+        }
+        val webTest =
+            create("webTest") {
+                dependsOn(commonTest.get())
+            }
+        wasmJsTest {
+            dependsOn(webTest)
+        }
+        jsTest {
+            dependsOn(webTest)
+        }
     }
 }
 

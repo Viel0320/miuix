@@ -21,13 +21,14 @@ import ui.withFontFamily
 import utils.LocalAboutLibrariesJsonLoader
 import webfont.installOnDemandWebFonts
 import webfont.queryParam
+import webfont.resolveAllowedCssUrl
 
 private const val DEFAULT_CSS_URL =
     "https://i02.appmifile.com/i18n/fonts/MiSans/vf/index.css"
 
 @OptIn(ExperimentalComposeUiApi::class, InternalComposeApi::class)
 fun main() {
-    val cssUrl = queryParam("cssUrl").ifBlank { DEFAULT_CSS_URL }
+    val cssUrl = resolveAllowedCssUrl(queryParam("cssUrl"), DEFAULT_CSS_URL)
     ComposeViewport(
         viewportContainerId = "composeApp",
         configure = { enableBrowserWindowInsets = true },

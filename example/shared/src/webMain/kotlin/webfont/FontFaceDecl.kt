@@ -31,14 +31,24 @@ internal data class FontFaceDecl(
     }
 }
 
-internal fun parseCssFontFaces(css: String, baseUrl: String? = null): List<FontFaceDecl> {
+internal const val MAX_FONT_FACE_DECLARATIONS = 256
+private const val MAX_FONT_FACE_BLOCKS_SCANNED = MAX_FONT_FACE_DECLARATIONS * 4
+
+internal fun parseCssFontFaces(
+    css: String,
+    baseUrl: String? = null,
+    allowedOrigins: Set<String> = defaultAllowedWebFontOrigins(),
+): List<FontFaceDecl> {
     val out = mutableListOf<FontFaceDecl>()
     val blockRegex = Regex("""@font-face\s*\{([^}]*)\}""", RegexOption.IGNORE_CASE)
+    var blocksScanned = 0
     for (match in blockRegex.findAll(css)) {
+        if (out.size >= MAX_FONT_FACE_DECLARATIONS || blocksScanned >= MAX_FONT_FACE_BLOCKS_SCANNED) break
+        blocksScanned++
         val body = match.groupValues[1]
         val weight = parseWeight(pickKey(body, "font-weight"))
         val style = parseStyle(pickKey(body, "font-style"))
-        val url = pickFontUrl(pickKey(body, "src"), baseUrl) ?: continue
+        val url = pickFontUrl(pickKey(body, "src"), baseUrl, allowedOrigins) ?: continue
         val ranges = parseUnicodeRanges(pickKey(body, "unicode-range"))
         out += FontFaceDecl(weight, style, url, ranges)
     }
@@ -91,7 +101,11 @@ private fun parseUnicodeRanges(raw: String?): List<IntRange> {
     return out
 }
 
-private fun pickFontUrl(srcRaw: String?, baseUrl: String?): String? {
+private fun pickFontUrl(
+    srcRaw: String?,
+    baseUrl: String?,
+    allowedOrigins: Set<String>,
+): String? {
     if (srcRaw == null) return null
     val entryRegex = Regex(
         """url\(\s*['"]?([^'")]+)['"]?\s*\)\s*(?:format\(\s*['"]?([^'")]+)['"]?\s*\))?""",
@@ -100,8 +114,8 @@ private fun pickFontUrl(srcRaw: String?, baseUrl: String?): String? {
     for (m in entryRegex.findAll(srcRaw)) {
         val rawUrl = m.groupValues[1].trim()
         val format = m.groupValues.getOrNull(2)?.trim()?.lowercase().orEmpty()
-        val url = resolveUrl(rawUrl, baseUrl)
-        val ext = url.substringBefore('?').substringAfterLast('.', "").lowercase()
+        val url = resolveUrl(rawUrl, baseUrl, allowedOrigins) ?: continue
+        val ext = url.substringBefore('?').substringBefore('#').substringAfterLast('.', "").lowercase()
         val isSupportedFont = format in setOf("woff2", "woff", "truetype", "opentype") ||
             ext in setOf("woff2", "woff", "ttf", "otf")
         if (isSupportedFont) return url
@@ -109,18 +123,8 @@ private fun pickFontUrl(srcRaw: String?, baseUrl: String?): String? {
     return null
 }
 
-private fun resolveUrl(href: String, baseUrl: String?): String {
-    if (baseUrl.isNullOrEmpty()) return href
-    if (href.startsWith("http://") || href.startsWith("https://") || href.startsWith("//") || href.startsWith("data:")) {
-        return href
-    }
-    val protoEnd = baseUrl.indexOf("://").let { if (it >= 0) it + 3 else 0 }
-    val pathStart = baseUrl.indexOf('/', protoEnd).let { if (it >= 0) it else baseUrl.length }
-    val schemeHost = baseUrl.substring(0, pathStart)
-    return if (href.startsWith('/')) {
-        schemeHost + href
-    } else {
-        val basePath = baseUrl.substringBeforeLast('/', schemeHost)
-        "$basePath/$href"
-    }
-}
+private fun resolveUrl(
+    href: String,
+    baseUrl: String?,
+    allowedOrigins: Set<String>,
+): String? = resolveWebFontUrl(href, baseUrl, allowedOrigins)

@@ -34,10 +34,14 @@ class OnDemandWebFontManager(
 
     init {
         scope.launch {
-            if (cssUrl.isBlank()) return@launch
-            val css = fetchTextOrNull(cssUrl)
+            val validatedCssUrl = validateWebFontUrl(cssUrl)
+            if (validatedCssUrl == null) {
+                consoleWarn("[webfont] Rejected untrusted font CSS URL: $cssUrl")
+                return@launch
+            }
+            val css = fetchTextOrNull(validatedCssUrl)
             if (css != null) {
-                val parsed = parseCssFontFaces(css, baseUrl = cssUrl)
+                val parsed = parseCssFontFaces(css, baseUrl = validatedCssUrl)
                 decls = parsed
                 preloadLatinSubsets()
                 if (pendingCodepoints.isNotEmpty()) {
@@ -46,14 +50,14 @@ class OnDemandWebFontManager(
                     handleUnresolved(batch)
                 }
             } else {
-                consoleWarn("[webfont] Failed to fetch font CSS: $cssUrl")
+                consoleWarn("[webfont] Failed to fetch font CSS: $validatedCssUrl")
             }
         }
     }
 
     private fun preloadLatinSubsets() {
         scope.launch {
-            val bytes = fetchBytesOrNull("misans_latin.woff2")
+            val bytes = fetchLocalAssetBytesOrNull("misans_latin.woff2")
             if (bytes != null) {
                 val family = createVariableFontFamily(
                     url = "misans-latin",
@@ -100,7 +104,14 @@ class OnDemandWebFontManager(
             inFlightUrls.add(decl.url)
             scope.launch {
                 semaphore.withPermit {
-                    val bytes = fetchBytesOrNull(decl.url)
+                    val validatedFontUrl = validateWebFontUrl(decl.url)
+                    if (validatedFontUrl == null) {
+                        inFlightUrls.remove(decl.url)
+                        failedUrls.add(decl.url)
+                        consoleWarn("[webfont] Rejected untrusted font URL: ${decl.url}")
+                        return@withPermit
+                    }
+                    val bytes = fetchBytesOrNull(validatedFontUrl)
                     inFlightUrls.remove(decl.url)
                     if (bytes != null) {
                         downloadedUrls.add(decl.url)
